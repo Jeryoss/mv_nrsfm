@@ -1,70 +1,183 @@
-# Real-time Multi-View Deep Non-Rigid Structure from Motion
+# NRSfM Pose
 
-This repository contains a modular pipeline for performing multi-view non-rigid structure-from-motion (MV-NRSfM)
-with support for multiple benchmark datasets including **Panoptic Studio**, **Human3.6M**, and **EgoHumans**.
-The project includes preprocessing, data normalization, projection models, and visualization tools.
+Single-person deep non-rigid structure from motion, with a local viewer for
+synchronized camera recordings. Reconstruct relative 3D motion from predicted
+2D landmarks, inspect every camera, and optionally fit the model to a sequence.
+Camera calibration and a Habitat installation are not required.
 
----
+The repository includes the three-, four-, and five-view-trained checkpoints.
+Each can take one to six input views; model choice and camera selection are
+independent. This package does not include the multi-body extension.
 
-## Installation
+## Quickstart
 
-Create a clean environment:
+Install Python 3.12 and [uv](https://docs.astral.sh/uv/), then:
+
 ```bash
-conda create --name nrsfm python==3.12.0 -y
-conda activate nrsfm
+git clone https://github.com/Jeryoss/mv_nrsfm.git
+cd mv_nrsfm
+uv sync --frozen --extra studio
+uv run --frozen --extra studio nrsfm-pose prepare-demo --accept-dataset-terms
+uv run --frozen --extra studio nrsfm-pose serve
 ```
 
-Install dependencies (CUDA 11.8):
-```bash 
-conda install pytorch torchvision torchaudio pytorch-cuda=11.8 -c pytorch -c nvidia -y
-conda install nvidia/label/cuda-11.8.0::cuda-toolkit -y
-```
+Open [Studio](http://127.0.0.1:8770). The demo has six real synchronized cameras
+from CMU Panoptic's `171204_pose1_sample`, about 3.3 seconds of video, and 34
+RTMPose observations per camera. Three cameras are initially selected; choose
+up to six for reconstruction. The viewer prefers this six-camera example on
+first use and remembers subsequent sample choices.
 
-Install Python packages:
+`--accept-dataset-terms` confirms you reviewed the
+[Panoptic non-commercial research terms](https://github.com/CMU-Perceptual-Computing-Lab/panoptic-toolbox#license).
+Recordings and reference annotations are downloaded from the dataset provider,
+not shipped in Git. Preparation verifies the pinned source hashes and generates
+2D landmarks from RGB. Downloads and detection run once; rerunning the command
+validates and reuses a complete demo. Internet is needed for the initial source
+and detector-model downloads. See [data and models](docs/data.md).
+
+### NVIDIA GPU
+
+The separate Linux CUDA environment uses Python 3.12, PyTorch 2.11 with CUDA
+12.8, and ONNX Runtime GPU 1.26. It leaves the CPU environment unchanged:
+
 ```bash
-pip install numpy scikit-image scikit-learn pandas matplotlib plotly tensorboard
+uv sync --frozen --project environments/cuda
+uv run --frozen --project environments/cuda nrsfm-pose prepare-demo --accept-dataset-terms --device cuda
+uv run --frozen --project environments/cuda nrsfm-pose serve
 ```
 
-Optional: Enable Jupyter and IPyKernel
+Studio selects GPU when available for RGB detection, lifting, and fitting;
+CPU remains selectable. A requested GPU detector must initialize CUDA rather
+than silently fall back to CPU. The first RGB run can take longer to initialize.
+Docker below uses the separate CPU reference environment.
+
+## Using Studio
+
+- Load the six-camera example or upload synchronized videos with an optional
+  keypoint archive. Set per-camera time offsets when needed.
+- Select reconstruction cameras on their tiles and choose a pretrained model.
+  Every displayed camera has its own 2D overlay, including unselected views.
+- **Reconstruct** runs the selected model. **Fit 2D landmarks** first preserves
+  the original result, then optimizes a private model copy on selected 2D data.
+- Follow preparation, fitting, and reconstruction progress above the views.
+  Stop processing keeps the completed original reconstruction available.
+- Compare **Original** and **2D fitted**, inspect the 3D view, scrub or loop
+  playback, and export JSON, NPZ, GIF, or MP4.
+
+Fitting minimizes confidence-weighted 2D reprojection loss; no reference 3D or
+camera calibration is used. The default is 100 Adam epochs at learning rate
+0.0005. Model selection uses 2D loss, including the initial weights. A lower
+2D loss does not necessarily mean a lower 3D error.
+
+**Align to GT** is enabled when reference poses exist. It changes display
+coordinates only, not predictions or reported errors. The floor is estimated
+from reference ankles, not measured from the room. Without reference data,
+the viewer displays the original relative pose. Error is body-only,
+similarity-aligned P-MPJPE with reflection allowed.
+
+RGB input assumes one person. Videos are converted locally to muted H.264 MP4
+without changing the source files. Synchronization uses timestamps and user
+offsets, not automatic clock alignment. Lifting is frame-by-frame; full RGB
+processing speed also depends on the detector and number of displayed cameras.
+
+## Python API
+
+```python
+from nrsfm_pose import PoseLifter
+from nrsfm_pose.checkpoints import install_bundled_models, model_path
+
+install_bundled_models()
+checkpoint, _ = model_path("multiview-3")
+lifter = PoseLifter.from_checkpoint(checkpoint, layout="coco17")
+
+result = lifter.lift(points2d)             # (17, 2) or (B, 17, 2)
+multi = lifter.lift_multiview(views2d)     # (V, 17, 2)
+shape = multi.shape3d                     # relative 3D, not world position
+```
+
+Joint order and normalization belong to the checkpoint metadata. The included
+models use COCO17 observations and summed view codes. Single-camera input uses
+one code from the same network, not a separately trained single-view model.
+
+## Docker Compose
+
+On Linux, copy `.env.example` to `.env` and set `LOCAL_UID` and `LOCAL_GID` to
+your user and group IDs. Then:
+
 ```bash
-conda install jupyterlab -y
-python3 -m ipykernel install --sys-prefix --name HPC_NRSFM_PYTORCH_ENV_IPYPARALLEL_CUDA \
-  --display-name HPC_NRSFM_PYTORCH_ENV_IPYPARALLEL_CUDA
+docker compose build
+docker compose run --rm web nrsfm-pose prepare-demo --accept-dataset-terms
+docker compose up web
 ```
 
----
+The non-root web service binds to localhost. Set `NRSFM_PORT` to change port
+8770. Models are included in the image; `.local/` is the runtime volume.
+Dataset downloads are not part of the image or build context.
 
-## Running the Code
+Test and training services use the same image:
 
-Run the Panoptic pipeline with training and evaluation:
 ```bash
-python main.py \
-  --n_cams 5 \
-  --batch_size 64 \
-  --num_epochs 150 \
-  --cache_path ../data/panoptic_cache/ \
-  --checkpoint_path ../checkpoints/5_cams_random.pt
+docker compose --profile test run --rm test
+docker compose --profile test run --rm smoke
+TRAIN_DATA=/state/training/train.npz TRAIN_EPOCHS=100 \
+  docker compose --profile train run --rm train
 ```
 
-Customize inputs:
-- `--train_subjects`, `--test_subjects`: Subset specific Panoptic sequences.
-- `--cameras`: Specific camera IDs.
-- `--num_points`: Number of landmarks (17 or 19).
-- `--load_checkpoint`: Resume training.
+Training uses a separate 2D archive and writes a reloadable tensor checkpoint
+with a JSON report. The trainer does not use reference 3D. Offline fitting in
+Studio instead optimizes a copy of an existing model for the active recording.
 
----
+## Development
 
-## Datasets
+```bash
+uv run --frozen --extra studio pytest -q
+node --test tests/browser/*.test.mjs
+uv run --frozen nrsfm-pose smoke
+uv build
+```
 
-Supported:
-- **Panoptic Studio**: Multi-camera human motion sequences with 19-joint skeletons.
-- **Human3.6M**: Widely used benchmark for 3D pose estimation (17 joints).
+CI runs the Python and JavaScript unit tests, smoke check, and package build.
+Node is needed only for frontend tests, not to use Studio. Optional Playwright
+checks are in `tests/browser/workbench.spec.mjs`; the six-camera viewer and
+fitting checks use the prepared Panoptic demo. Historical local review reports
+and recordings are not release documentation and are ignored by Git.
 
-Each dataset loader:
-- Projects 3D joints into 2D views.
-- Normalizes data.
-- Supports caching to avoid recomputation.
+The supported code is in `src/nrsfm_pose/`. Existing normalization, decoder
+layout, and camera-SVD behavior are retained for released weights.
+Checkpoints load as tensors only; data archives disable pickle.
 
----
+## Citation and License
 
+Code and the three bundled checkpoints use the [MIT license](LICENSE).
+Retain the copyright and license notice when redistributing them.
 
+### Original Deep NRSfM
+
+The underlying deep sparse-dictionary method was introduced by Chen Kong and
+Simon Lucey. For research using this method, please cite:
+
+Chen Kong and Simon Lucey. *Deep Non-Rigid Structure from Motion.*
+Proceedings of the IEEE/CVF International Conference on Computer Vision
+(ICCV), 2019. [Paper](https://arxiv.org/abs/1908.00052).
+
+```bibtex
+@inproceedings{kong2019deepnrsfm,
+  author = {Kong, Chen and Lucey, Simon},
+  title = {Deep Non-Rigid Structure from Motion},
+  booktitle = {Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV)},
+  year = {2019},
+  url = {https://arxiv.org/abs/1908.00052}
+}
+```
+
+### Multi-View Extension
+
+For the multi-view extension used by this implementation, please also cite:
+
+Fothi, Skaf, Lu, and Fenech. *Deep NRSFM for multi-view multi-body pose
+estimation.* Pattern Recognition Letters 185 (2024), 218-224.
+Machine-readable citation: [CITATION.cff](CITATION.cff).
+
+Panoptic and Human3.6M data have separate terms and are not covered by MIT.
+Panoptic requires a dataset citation; see [third-party notices](THIRD_PARTY_NOTICES.md).
+Short video snippets are not redistributed with this repository either.

@@ -1,0 +1,41 @@
+[
+  {
+    "id": "multiview-3",
+    "label": "Multi-view / 3 cameras",
+    "file": "multiview-3.pt",
+    "sha256": "4a47d5da438ad01c322e723d5867b51cdeeea228bed5ffbd226ebfe89308a703",
+    "layout": "coco17",
+    "normalization": "joint 0; mean non-anchor joint distance",
+    "mode": "multiview",
+    "trained_views": 3,
+    "training": "Released multi-view model; complete source training split not established",
+    "camera_projection": "legacy",
+    "license": "MIT"
+  },
+  {
+    "id": "multiview-4",
+    "label": "Multi-view / 4 cameras",
+    "file": "multiview-4.pt",
+    "sha256": "965a0afad82d60cce86eb78dd8055a7a9b2ec6661a8dad670d2116df8a075821",
+    "layout": "coco17",
+    "normalization": "joint 0; mean non-anchor joint distance",
+    "mode": "multiview",
+    "trained_views": 4,
+    "training": "Released multi-view model; complete source training split not established",
+    "camera_projection": "legacy",
+    "license": "MIT"
+  },
+  {
+    "id": "multiview-5",
+    "label": "Multi-view / 5 cameras",
+    "file": "multiview-5.pt",
+    "sha256": "21371ae927b39e7ce0423a8e7d73ae47770d8fe64158ce324ea0e31350f1380e",
+    "layout": "coco17",
+    "normalization": "joint 0; mean non-anchor joint distance",
+    "mode": "multiview",
+    "trained_views": 5,
+    "training": "Released multi-view model; complete source training split not established",
+    "camera_projection": "legacy",
+    "license": "MIT"
+  }
+]

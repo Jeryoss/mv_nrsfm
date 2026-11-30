@@ -1,0 +1,10 @@
+include uv.lock .python-version Dockerfile compose.yaml .dockerignore .env.example
+include CITATION.cff LICENSE THIRD_PARTY_NOTICES.md
+include environments/cuda/pyproject.toml environments/cuda/uv.lock
+recursive-include tests *.py
+recursive-include scripts *.py
+recursive-include scripts *.mjs
+recursive-include tests *.mjs
+recursive-include docs *.md
+recursive-include src/nrsfm_pose/weights *.pt *.json
+global-exclude __pycache__ *.py[cod]

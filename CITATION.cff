@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "Please cite the original method when using this implementation."
+title: "NRSfM Pose"
+type: software
+authors:
+  - family-names: Skaf
+    given-names: Joul
+repository-code: "https://github.com/Jeryoss/mv_nrsfm"
+preferred-citation:
+  type: article
+  title: "Deep NRSFM for multi-view multi-body pose estimation"
+  authors:
+    - family-names: Fothi
+      given-names: Aron
+    - family-names: Skaf
+      given-names: Joul
+    - family-names: Lu
+      given-names: Fengjiao
+    - family-names: Fenech
+      given-names: Kristian
+  journal: "Pattern Recognition Letters"
+  volume: 185
+  start: 218
+  end: 224
+  year: 2024

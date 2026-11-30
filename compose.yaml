@@ -1,0 +1,38 @@
+name: nrsfm-pose-local
+x-runtime: &runtime
+  build: .
+  image: nrsfm-pose:local
+  user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+  environment:
+    NRSFM_HOME: /state
+    OMP_NUM_THREADS: "1"
+    MKL_NUM_THREADS: "1"
+    OPENBLAS_NUM_THREADS: "1"
+  volumes:
+    - ./.local:/state
+services:
+  web:
+    <<: *runtime
+    ports:
+      - "127.0.0.1:${NRSFM_PORT:-8770}:8770"
+    init: true
+  test:
+    <<: *runtime
+    profiles: [test]
+    command: [pytest, -q, -p, "no:cacheprovider"]
+  smoke:
+    <<: *runtime
+    profiles: [test]
+    command: [nrsfm-pose, smoke]
+  train:
+    <<: *runtime
+    profiles: [train]
+    command:
+      - nrsfm-pose
+      - train
+      - --data
+      - "${TRAIN_DATA:-/state/training/train.npz}"
+      - --output
+      - "${TRAIN_OUTPUT:-/state/training/model.pt}"
+      - --epochs
+      - "${TRAIN_EPOCHS:-100}"

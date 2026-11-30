@@ -1,0 +1,2 @@
+src/nrsfm_pose/studio/static/vendor/** linguist-vendored -whitespace
+src/nrsfm_pose/weights/*.pt binary

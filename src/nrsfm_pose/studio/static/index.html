@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>NRSfM Studio</title>
+    <link rel="stylesheet" href="/static/style.css" />
+    <script type="importmap">
+      { "imports": { "three": "/static/vendor/three.module.js" } }
+    </script>
+    <script src="/static/vendor/lucide.min.js"></script>
+  </head>
+  <body>
+    <header class="appbar">
+      <button
+        class="icon-button mobile-settings"
+        id="settingsButton"
+        title="Session settings"
+        aria-label="Session settings"
+      >
+        <i data-lucide="panel-left"></i>
+      </button>
+      <div class="brand">
+        <span class="brand-mark"><i data-lucide="scan-line"></i></span>
+        <h1 aria-label="NRSfM Studio">NRSfM <span>Studio</span></h1>
+        <span class="local-tag">LOCAL</span>
+      </div>
+      <div class="appbar-actions">
+        <select
+          id="sampleSelect"
+          aria-label="Open a sample"
+          title="Choose an example"
+        >
+          <option value="">Samples</option>
+        </select>
+        <button
+          id="openButton"
+          class="button secondary"
+          aria-label="Open recordings"
+          title="Open recordings"
+        >
+          <i data-lucide="folder-open"></i><span>Open recordings</span>
+        </button>
+        <div class="export-wrap">
+          <button
+            id="exportButton"
+            class="icon-button"
+            title="Export reconstruction"
+            aria-label="Export reconstruction"
+            disabled
+          >
+            <i data-lucide="download"></i>
+          </button>
+          <div id="exportMenu" class="menu" hidden>
+            <button data-export="npz">NumPy archive <span>.npz</span></button
+            ><button data-export="json">
+              Reconstruction <span>.json</span></button
+            ><button data-export="mp4">Video <span>.mp4</span></button
+            ><button data-export="gif">Animation <span>.gif</span></button>
+          </div>
+        </div>
+      </div>
+      <input
+        id="fileInput"
+        type="file"
+        multiple
+        accept=".mp4,.mov,.avi,.webm,.mkv,.npz"
+        hidden
+      />
+    </header>
+    <div class="workspace">
+      <aside class="sidebar" id="sidebar">
+        <div class="section-label">
+          SESSION <i data-lucide="sliders-horizontal"></i>
+        </div>
+        <div class="session-heading">
+          <h2 id="sessionTitle">No recordings</h2>
+          <div id="sessionSource" class="muted">Local session</div>
+        </div>
+        <fieldset id="configFields">
+          <label class="field-label" for="modelSelect">Checkpoint</label
+          ><select id="modelSelect" aria-label="Model checkpoint"></select>
+          <label class="field-label" for="inputSource">2D observations</label
+          ><select id="inputSource">
+            <option value="keypoints">Saved keypoints</option>
+            <option value="rgb">RTMPose / RGB</option>
+          </select>
+          <div class="field-row">
+            <label
+              ><span class="field-label">Sample rate</span>
+              <div class="number-field">
+                <input
+                  id="sampleFps"
+                  type="number"
+                  min="1"
+                  max="60"
+                  step="1"
+                  value="15"
+                  aria-label="Sample rate"
+                /><span>fps</span>
+              </div></label
+            ><label
+              ><span class="field-label">Frame limit</span
+              ><input
+                id="maxFrames"
+                type="number"
+                min="1"
+                max="6000"
+                value="600"
+                aria-label="Frame limit"
+            /></label>
+          </div>
+          <label class="range-label" for="confidence"
+            ><span>Min. confidence</span
+            ><output id="confidenceValue">0.10</output></label
+          ><input
+            id="confidence"
+            type="range"
+            min="0"
+            max="1"
+            step="0.05"
+            value="0.1"
+          />
+          <label class="toggle-row"
+            ><span>Display smoothing</span
+            ><input id="smooth" type="checkbox" role="switch" checked
+          /></label>
+          <div class="views-heading">
+            <span class="section-label">CAMERA VIEWS</span
+            ><span id="selectedCount" class="muted">0 selected</span>
+          </div>
+          <div id="viewList" class="view-list"></div>
+        </fieldset>
+        <div class="sidebar-bottom">
+          <button id="runButton" class="button primary" disabled>
+            <i data-lucide="play"></i><span>Reconstruct</span>
+          </button>
+          <div class="progress-line">
+            <span id="jobStatus">Ready</span><span id="progressText"></span>
+          </div>
+          <progress id="progress" value="0" max="1"></progress>
+        </div>
+        <div class="device-row">
+          <span><i data-lucide="cpu"></i> Device</span
+          ><select id="deviceSelect" aria-label="Processing device">
+            <option value="cpu">CPU</option>
+          </select>
+        </div>
+      </aside>
+      <main class="main">
+        <div class="session-bar">
+          <div>
+            <span class="status-dot"></span
+            ><span id="recordingInfo">No source</span>
+          </div>
+          <div class="session-actions">
+            <span id="dataKind" class="subtle-label">Single person</span>
+            <div
+              class="icon-segmented"
+              role="group"
+              aria-label="Viewing layout"
+            >
+              <button
+                id="compareLayout"
+                class="icon-button active"
+                data-layout="compare"
+                aria-label="Compare cameras and 3D"
+                aria-pressed="true"
+                title="Compare cameras and 3D"
+              >
+                <i data-lucide="columns-2"></i>
+              </button>
+              <button
+                id="camerasLayout"
+                class="icon-button"
+                data-layout="cameras"
+                aria-label="Cameras only"
+                aria-pressed="false"
+                title="Cameras only"
+              >
+                <i data-lucide="video"></i>
+              </button>
+              <button
+                id="poseLayout"
+                class="icon-button"
+                data-layout="pose"
+                aria-label="3D only"
+                aria-pressed="false"
+                title="3D only"
+              >
+                <i data-lucide="box"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+        <section
+          id="taskPanel"
+          class="task-panel"
+          aria-label="Processing status"
+          hidden
+        >
+          <div class="task-heading">
+            <span id="taskSymbol" class="task-symbol"
+              ><i data-lucide="loader-circle"></i
+            ></span>
+            <strong id="taskTitle" role="status" aria-live="polite"
+              >Ready</strong
+            >
+            <span id="taskElapsed">0:00</span>
+            <button
+              id="stopJob"
+              class="icon-button"
+              aria-label="Stop processing"
+              title="Stop processing"
+              hidden
+            >
+              <i data-lucide="square"></i>
+            </button>
+          </div>
+          <ol class="task-stages" id="taskStages" aria-label="Fitting stages">
+            <li data-stage="0"><span>1</span>Prepare 2D</li>
+            <li data-stage="1"><span>2</span>Fit landmarks</li>
+            <li data-stage="2"><span>3</span>Reconstruct 3D</li>
+          </ol>
+          <div class="task-details">
+            <span id="taskDetail"></span>
+            <span id="taskEpochs"></span>
+            <span id="fitLoss"></span>
+            <span id="taskPercent">0%</span>
+          </div>
+          <progress
+            id="taskProgress"
+            value="0"
+            max="1"
+            aria-label="Processing progress"
+          ></progress>
+        </section>
+        <div class="panes" id="panes" data-layout="compare">
+          <section class="camera-pane">
+            <div class="pane-heading">
+              <h2>
+                <i data-lucide="video"></i> Synchronized views
+                <span id="viewCount" class="count">0</span>
+              </h2>
+              <div class="camera-tools">
+                <button
+                  id="cameraGridButton"
+                  class="icon-button active"
+                  aria-label="Camera grid"
+                  aria-pressed="true"
+                  title="Camera grid"
+                >
+                  <i data-lucide="layout-grid"></i>
+                </button>
+                <button
+                  id="subjectZoomButton"
+                  class="icon-button"
+                  aria-label="Frame subjects"
+                  aria-pressed="false"
+                  title="Frame subjects"
+                >
+                  <i data-lucide="scan-face"></i>
+                </button>
+                <button
+                  id="resetCameras"
+                  class="icon-button"
+                  aria-label="Fit recordings"
+                  title="Fit recordings"
+                >
+                  <i data-lucide="scan"></i>
+                </button>
+                <button
+                  id="overlayButton"
+                  class="icon-button active"
+                  aria-pressed="true"
+                  title="2D skeleton overlay"
+                  aria-label="2D skeleton overlay"
+                >
+                  <i data-lucide="bone"></i>
+                </button>
+              </div>
+            </div>
+            <div class="capture-selection">
+              <span id="selectionSummary" role="status">0 selected</span>
+              <button
+                id="runSelected"
+                class="icon-button"
+                aria-label="Reconstruct selected views"
+                title="Reconstruct selected views"
+                disabled
+              >
+                <i data-lucide="play"></i>
+              </button>
+            </div>
+            <div class="offline-fit">
+              <button
+                id="fitButton"
+                class="button secondary fit-button"
+                aria-label="Fit 2D landmarks"
+                title="Fit the model to the selected 2D landmarks"
+              >
+                <i data-lucide="play"></i><span>Fit 2D landmarks</span>
+              </button>
+              <label class="fit-epochs" id="fitEpochsControl"
+                >Epochs<input
+                  id="fitEpochs"
+                  type="number"
+                  min="1"
+                  max="500"
+                  step="1"
+                  value="100"
+                  aria-label="Fitting epochs"
+              /></label>
+              <span id="fitStatus">Not started</span>
+            </div>
+            <div id="cameraGrid" class="camera-grid">
+              <div class="empty-camera">
+                <i data-lucide="film"></i><span>No recordings</span>
+              </div>
+            </div>
+            <div class="camera-footer">
+              <span id="timeRange">00:00.000</span
+              ><span id="observationKind">RGB / 2D</span>
+            </div>
+          </section>
+          <div
+            id="paneDivider"
+            class="pane-divider"
+            role="separator"
+            aria-label="Camera and 3D split"
+            aria-orientation="vertical"
+            aria-valuemin="28"
+            aria-valuemax="72"
+            aria-valuenow="48"
+            tabindex="0"
+          >
+            <span></span>
+          </div>
+          <section class="pose-pane">
+            <div class="pane-heading">
+              <h2><i data-lucide="box"></i> Reconstruction</h2>
+              <div class="viewer-tools">
+                <label id="referenceControl" class="reference-toggle"
+                  ><input
+                    id="referenceToggle"
+                    type="checkbox"
+                    aria-label="Ground truth"
+                    checked
+                  /><span class="legend-line"></span>Ground truth</label
+                ><button
+                  id="resetView"
+                  class="icon-button"
+                  title="Fit entire motion"
+                  aria-label="Reset 3D view"
+                >
+                  <i data-lucide="scan"></i>
+                </button>
+              </div>
+            </div>
+            <div class="scene-toolbar">
+              <div class="coordinate-tools">
+                <select
+                  id="viewPreset"
+                  aria-label="3D viewpoint"
+                  title="3D viewpoint"
+                >
+                  <option value="perspective">Perspective</option>
+                  <option value="front">Front</option>
+                  <option value="side">Side</option>
+                  <option value="top">Top</option></select
+                ><label
+                  class="reference-toggle"
+                  id="alignmentControl"
+                  title="Similarity alignment to ground truth for viewing only"
+                  ><input
+                    id="alignReference"
+                    type="checkbox"
+                    role="switch"
+                    aria-label="Align to ground truth"
+                    checked
+                    disabled
+                  />Align to GT</label
+                >
+              </div>
+              <div class="scene-options">
+                <button
+                  id="orbitButton"
+                  class="icon-button"
+                  aria-label="Orbit 3D view"
+                  aria-pressed="false"
+                  title="Orbit 3D view"
+                >
+                  <i data-lucide="rotate-3d"></i>
+                </button>
+                <button
+                  id="trailsButton"
+                  class="icon-button"
+                  aria-label="Motion trails"
+                  aria-pressed="false"
+                  title="Motion trails"
+                >
+                  <i data-lucide="route"></i>
+                </button>
+                <button
+                  id="gridButton"
+                  class="icon-button active"
+                  aria-label="Floor grid"
+                  aria-pressed="true"
+                  title="Floor grid"
+                >
+                  <i data-lucide="grid-3x3"></i>
+                </button>
+              </div>
+            </div>
+            <div id="resultBar" class="result-bar" hidden>
+              <div
+                class="segmented compact"
+                role="group"
+                aria-label="Reconstruction result"
+              >
+                <button
+                  id="originalResult"
+                  class="active"
+                  aria-label="Original reconstruction"
+                  aria-pressed="true"
+                >
+                  Original
+                </button>
+                <button
+                  id="fittedResult"
+                  aria-label="2D-fitted reconstruction"
+                  aria-pressed="false"
+                  disabled
+                >
+                  2D fitted
+                </button>
+              </div>
+            </div>
+            <div id="poseViewport" class="pose-viewport">
+              <div id="poseEmpty" class="pose-empty">
+                <i data-lucide="person-standing"></i
+                ><span>No reconstruction</span>
+              </div>
+              <div class="viewport-label">
+                <span class="green-line"></span>NRSfM<span
+                  id="coordinateLabel"
+                  class="axis-label"
+                  >NORMALIZED 3D</span
+                >
+              </div>
+              <div class="viewport-frame" id="viewportFrame">-- / --</div>
+              <div class="viewport-floor" id="floorLabel">Relative grid</div>
+              <div class="scene-zoom">
+                <button
+                  id="zoomIn3d"
+                  class="icon-button"
+                  aria-label="Zoom in 3D"
+                  title="Zoom in 3D"
+                >
+                  <i data-lucide="plus"></i>
+                </button>
+                <button
+                  id="zoomOut3d"
+                  class="icon-button"
+                  aria-label="Zoom out 3D"
+                  title="Zoom out 3D"
+                >
+                  <i data-lucide="minus"></i>
+                </button>
+              </div>
+              <div class="axis-key" role="group" aria-label="3D axes">
+                <button
+                  class="x-axis"
+                  data-axis="x"
+                  data-preset="side"
+                  aria-label="Look along X"
+                  title="Side view"
+                >
+                  X
+                </button>
+                <button
+                  class="y-axis"
+                  data-axis="y"
+                  data-preset="top"
+                  aria-label="Look along Y"
+                  title="Top view"
+                >
+                  Y
+                </button>
+                <button
+                  class="z-axis"
+                  data-axis="z"
+                  data-preset="front"
+                  aria-label="Look along Z"
+                  title="Front view"
+                >
+                  Z
+                </button>
+              </div>
+            </div>
+            <div class="metrics">
+              <div>
+                <span id="processingLabel">Processing</span
+                ><strong id="fpsMetric">--<small> fps</small></strong>
+              </div>
+              <div>
+                <span>Latency / p95</span
+                ><strong id="latencyMetric">--<small> ms</small></strong>
+              </div>
+              <div>
+                <span>P-MPJPE</span
+                ><strong id="errorMetric">--<small> mm</small></strong>
+              </div>
+            </div>
+          </section>
+        </div>
+        <section class="transport" aria-label="Synchronized playback">
+          <div class="transport-buttons">
+            <button
+              id="startButton"
+              class="icon-button"
+              title="Go to start"
+              aria-label="Go to start"
+            >
+              <i data-lucide="skip-back"></i></button
+            ><button
+              id="prevButton"
+              class="icon-button"
+              title="Previous frame"
+              aria-label="Previous frame"
+            >
+              <i data-lucide="step-back"></i></button
+            ><button
+              id="playButton"
+              class="play-button"
+              title="Play synchronized views"
+              aria-label="Play synchronized views"
+            >
+              <i data-lucide="play"></i></button
+            ><button
+              id="nextButton"
+              class="icon-button"
+              title="Next frame"
+              aria-label="Next frame"
+            >
+              <i data-lucide="step-forward"></i>
+            </button>
+          </div>
+          <button
+            id="loopButton"
+            class="icon-button"
+            aria-label="Loop playback"
+            aria-pressed="false"
+            title="Loop playback"
+          >
+            <i data-lucide="repeat"></i>
+          </button>
+          <span id="clock" class="clock">00:00.000</span
+          ><input
+            id="timeline"
+            type="range"
+            min="0"
+            max="1"
+            value="0"
+            step="0.001"
+            aria-label="Playback time"
+          /><span id="durationLabel" class="duration">00:00.000</span
+          ><label class="frame-input"
+            ><input
+              id="frameNumber"
+              type="number"
+              min="1"
+              max="1"
+              value="1"
+              aria-label="Frame number"
+              disabled
+            /><span id="frameTotal">/ 0</span></label
+          ><select id="speed" aria-label="Playback speed">
+            <option value="0.25">0.25x</option>
+            <option value="0.5">0.5x</option>
+            <option value="1" selected>1x</option>
+            <option value="2">2x</option>
+          </select>
+        </section>
+        <footer class="statusbar">
+          <span id="connection"
+            ><span class="status-dot"></span>Local engine</span
+          ><span id="modelStatus">No model loaded</span
+          ><span id="frameStatus">0 frames</span>
+        </footer>
+      </main>
+    </div>
+    <div id="toast" class="toast" role="status" hidden></div>
+    <script type="module" src="/static/app.js"></script>
+  </body>
+</html>

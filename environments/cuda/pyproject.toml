@@ -1,0 +1,27 @@
+[project]
+name = "nrsfm-pose-cuda"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "nrsfm-pose[studio]",
+    "torch==2.11.0",
+    "onnxruntime-gpu>=1.21,<1.27",
+]
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "httpx>=0.27,<1"]
+
+[tool.uv]
+package = false
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+# The GPU distribution supplies the same import; never install both runtimes.
+exclude-dependencies = ["onnxruntime"]
+
+[tool.uv.sources]
+nrsfm-pose = { path = "../..", editable = true }
+torch = { index = "pytorch-cu128" }
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
