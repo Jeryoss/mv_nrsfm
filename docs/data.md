@@ -70,9 +70,12 @@ working directory:
 | `cache/` | Source downloads and detector weights |
 | `sessions/<id>/` | Uploaded/working recordings, fitted checkpoints, and exports |
 
-All of this runtime storage is ignored by Git. No Panoptic recording, short
-snippet, or reference annotation is bundled under the code's MIT license.
-Review the dataset provider's terms before downloading or sharing derivatives.
+All of this runtime storage is ignored by Git. Original Panoptic recordings
+and reference annotations are not bundled. The README's short GUI previews
+contain dataset excerpts and remain subject to the separate
+[media notice](media/README.md), not the code's MIT license. These previews are
+excluded from Python distributions and Docker. Review the dataset provider's
+terms before downloading or sharing derivatives.
 
 ## Portable Archives
 

@@ -6,5 +6,6 @@ recursive-include scripts *.py
 recursive-include scripts *.mjs
 recursive-include tests *.mjs
 recursive-include docs *.md
+prune docs/media
 recursive-include src/nrsfm_pose/weights *.pt *.json
 global-exclude __pycache__ *.py[cod]

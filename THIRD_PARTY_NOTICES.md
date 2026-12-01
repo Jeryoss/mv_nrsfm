@@ -7,8 +7,11 @@
   only as ignored, local test data, not relicensed as repository assets.
 - CMU Panoptic Studio: recordings and reference annotations are downloaded
   directly from the official dataset sources into ignored local storage.
-  They are not distributed in this repository, wheel, or Docker image, and
-  are not covered by this repository's MIT license. The dataset is available
+  Original recordings and annotations are not distributed in this repository,
+  wheel, or Docker image. The documentation's short GUI previews contain
+  dataset excerpts, are excluded from Python distributions and Docker, and
+  are not covered by this repository's MIT license. See `docs/media/README.md`
+  for their provenance and separate usage notice. The dataset is available
   for non-commercial research only. Retain attribution to Joo et al.,
   *Panoptic Studio: A Massively Multiview System for Social Motion Capture*,
   ICCV 2015. See https://github.com/CMU-Perceptual-Computing-Lab/panoptic-toolbox#license.

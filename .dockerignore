@@ -11,6 +11,7 @@
 *.npz
 *.npy
 docs/assets
+docs/media
 .venv
 **/.venv
 .ruff_cache

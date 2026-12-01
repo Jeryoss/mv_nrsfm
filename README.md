@@ -9,6 +9,34 @@ The repository includes the three-, four-, and five-view-trained checkpoints.
 Each can take one to six input views; model choice and camera selection are
 independent. This package does not include the multi-body extension.
 
+## Studio Preview
+
+Five synchronized CMU Panoptic cameras reconstructed with the bundled
+**five-view-trained model**. Every camera shows its predicted RTMPose landmarks;
+the 3D view includes the ground-truth comparison overlay.
+
+![Five-camera playback and 3D reconstruction in NRSfM Studio](docs/media/panoptic-5view-overview.gif)
+
+<details>
+<summary>Camera inspection and 3D comparison</summary>
+
+**Inspect a camera while retaining all five reconstruction views.**
+
+![Focused camera and its 2D overlay alongside the five-view reconstruction](docs/media/panoptic-5view-camera-focus.gif)
+
+**Orbit the reconstructed motion and compare it with ground truth.**
+
+![3D pose inspection with orbit controls and the ground-truth overlay](docs/media/panoptic-5view-pose-inspection.gif)
+
+</details>
+
+These are frame-stepped GUI previews, not recordings of processing throughput.
+They use `171204_pose1_sample`, cameras `00_13`, `00_10`, `00_28`, `00_01`, and
+`00_07`. Ground truth is used only for evaluation and display alignment; no
+sequence fitting was applied. Source: Joo et al., *Panoptic Studio*, ICCV 2015.
+The previews are **not MIT-licensed**; see the [media notice](docs/media/README.md)
+and [Panoptic research-use terms](https://github.com/CMU-Perceptual-Computing-Lab/panoptic-toolbox#license).
+
 ## Quickstart
 
 Install Python 3.12 and [uv](https://docs.astral.sh/uv/), then:
@@ -180,4 +208,6 @@ Machine-readable citation: [CITATION.cff](CITATION.cff).
 
 Panoptic and Human3.6M data have separate terms and are not covered by MIT.
 Panoptic requires a dataset citation; see [third-party notices](THIRD_PARTY_NOTICES.md).
-Short video snippets are not redistributed with this repository either.
+Original dataset recordings and reference annotations are not included.
+The GUI previews above contain attributed excerpts subject to the separate
+[Panoptic media notice](docs/media/README.md).
