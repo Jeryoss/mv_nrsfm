@@ -18,6 +18,7 @@ from ..datasets import (
 from ..lifter import PoseLifter, camera_oriented
 from ..fitting import FittingCancelled, fit_sequence
 from ..stream import KeypointState, OneEuroFilter
+from ..skeleton import coco_observed_joints
 from .reference import reference_scene
 from .runtime import create_detector
 
@@ -46,15 +47,21 @@ def pose_fields(result, timestamp, archive, comparison, smoother=None):
         reference = to_coco(archive["reference3d"][index], archive["reference_layout"])
         if archive["reference_units"] == "mm":
             reference = reference / 1000
-        if np.isfinite(reference).all():
+        reference_mask = np.isfinite(reference).all(-1) & coco_observed_joints(
+            archive["reference_layout"]
+        )
+        if reference_mask[5:17].all():
             error, overlay = aligned_body_error(shape, reference)
             fields["error_mm"] = error
-            fields["reference"] = camera_oriented(overlay - hip, camera).tolist()
+            overlay = camera_oriented(overlay - hip, camera)
+            fields["reference"] = np.where(reference_mask[:, None], overlay, 0).tolist()
+            fields["reference_mask"] = reference_mask.tolist()
             if comparison is not None:
                 truth = comparison["points"][index]
                 fields["reference_space"] = {
                     "pose": align_pose_to_reference(display, truth).tolist(),
-                    "reference": truth.tolist(),
+                    "reference": np.where(reference_mask[:, None], truth, 0).tolist(),
+                    "reference_mask": reference_mask.tolist(),
                     **{
                         key: value
                         for key, value in comparison.items()
@@ -181,6 +188,10 @@ class JobManager:
             job.status, job.message = "running", "Loading model"
             job.phase = "loading"
         model_file, model_meta = model_path(options["model"], self.store.home)
+        if model_meta["layout"] != "coco17":
+            raise ValueError(
+                "Studio requires a COCO17 checkpoint; use the native API for H36M17"
+            )
         model_key = (options["model"], options["device"])
         started = time.perf_counter()
         if model_key not in self.models:
@@ -237,6 +248,7 @@ class JobManager:
         times, detection_times, lift_times, errors = [], [], [], []
         failures = 0
         fitting_points, fitting_scores, fitting_indices = [], [], []
+        fitting_anchors = []
         load_ms = (time.perf_counter() - started) * 1000
         with job.lock:
             job.phase = "preparing"
@@ -247,7 +259,9 @@ class JobManager:
                 break
             frame_started = time.perf_counter()
             selected_points, selected_scores, observed_scores = {}, {}, {}
+            selected_anchors = {}
             all_points = [None] * len(meta["views"])
+            all_masks = [None] * len(meta["views"])
             # All cameras get their own 2D overlays; only chosen cameras feed 3D.
             for view_index, view in enumerate(meta["views"]):
                 source_time = timestamp + offsets[view_index]
@@ -296,16 +310,24 @@ class JobManager:
                         raw, score = poses[subject], confidences[subject]
                     else:
                         raw, score = np.full((17, 2), np.nan), np.zeros(17)
+                source_layout = (
+                    archive["layout"] if options["source"] == "keypoints" else "coco17"
+                )
+                input_valid = (
+                    np.isfinite(raw).all(-1)
+                    & (score >= options["confidence"])
+                    & (score > 0)
+                )
+                observed = input_valid & coco_observed_joints(source_layout)
                 all_points[view_index] = np.where(np.isfinite(raw), raw, 0).tolist()
+                all_masks[view_index] = observed.tolist()
                 if selected:
                     filled, fraction = states[view_index].update(
                         raw, score, options["confidence"]
                     )
                     selected_points[view_index] = filled
                     selected_scores[view_index] = fraction
-                    observed = np.isfinite(raw).all(-1) & (
-                        score >= options["confidence"]
-                    )
+                    selected_anchors[view_index] = bool(input_valid[0])
                     observed_scores[view_index] = np.where(
                         observed, np.clip(score, 0, 1), 0
                     )
@@ -316,6 +338,7 @@ class JobManager:
                 "index": number,
                 "time": float(timestamp),
                 "keypoints": all_points,
+                "keypoint_mask": all_masks,
                 "valid": False,
                 "imputed_fraction": float(np.mean(scores)),
             }
@@ -352,6 +375,9 @@ class JobManager:
                     fitting_points.append(np.stack(points))
                     fitting_scores.append(
                         np.stack([observed_scores[index] for index in chosen])
+                    )
+                    fitting_anchors.append(
+                        [selected_anchors[index] for index in chosen]
                     )
             finished = time.perf_counter()
             times.append((finished - frame_started) * 1000)
@@ -392,6 +418,7 @@ class JobManager:
                 model,
                 fitting_points,
                 fitting_scores,
+                fitting_anchors,
                 fitting_indices,
                 archive,
                 comparison,
@@ -420,6 +447,7 @@ class JobManager:
         model,
         points,
         scores,
+        anchors,
         indices,
         archive,
         comparison,
@@ -454,6 +482,7 @@ class JobManager:
             model.net,
             np.stack(points),
             np.stack(scores),
+            anchor_valid=np.asarray(anchors, dtype=bool),
             epochs=job.options.get("fit_epochs", 100),
             learning_rate=job.options.get("fit_learning_rate", 5e-4),
             cancelled=job.cancelled.is_set,
@@ -500,10 +529,11 @@ class JobManager:
         checkpoint = directory / f"fitted_{job.id}.pt"
         torch.save(
             {
+                "layout": model.layout,
                 "model_state_dict": {
                     key: value.detach().cpu()
                     for key, value in fitted.state_dict().items()
-                }
+                },
             },
             checkpoint,
         )
@@ -512,6 +542,7 @@ class JobManager:
             observations,
             keypoints2d=np.stack(points),
             confidence=np.stack(scores),
+            anchor_valid=np.asarray(anchors, dtype=bool),
             timestamps=[job.frames[index]["time"] for index in indices],
             layout=model.layout,
         )

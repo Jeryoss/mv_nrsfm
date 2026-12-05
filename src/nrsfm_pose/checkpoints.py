@@ -23,6 +23,14 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def bundled_joint_order(path):
+    """Native-to-COCO indices for exact released weights, including copies."""
+    digest = sha256(path)
+    entries = json.loads((BUNDLED_MODELS / "manifest.json").read_text())
+    entry = next((item for item in entries if item["sha256"] == digest), {})
+    return entry.get("checkpoint_joint_order")
+
+
 def list_models(home=None):
     root = Path(home) if home else data_home()
     manifest = root / "models/manifest.json"
@@ -135,7 +143,9 @@ def register_model(
     models = list_models(root)
     if any(item["id"] == model_id for item in models):
         raise ValueError("model id already exists; choose a new id")
-    NRSfMNet.from_checkpoint(checkpoint)
+    net = NRSfMNet.from_checkpoint(checkpoint)
+    if getattr(net, "joint_layout", None) not in {None, "coco17"}:
+        raise ValueError("Studio registration requires a COCO17 checkpoint")
     directory = root / "models"
     directory.mkdir(parents=True, exist_ok=True)
     destination = directory / f"{model_id}.pt"

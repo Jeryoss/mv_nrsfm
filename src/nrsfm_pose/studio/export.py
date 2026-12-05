@@ -5,6 +5,7 @@ import json
 import numpy as np
 
 from ..datasets import COCO_EDGES
+from ..skeleton import COCO_NAMES, COCO_3D_SKELETON, coco_display_pose
 
 
 def export_result(job, meta, directory, kind, *, variant="original"):
@@ -43,7 +44,14 @@ def export_result(job, meta, directory, kind, *, variant="original"):
             offline_fit_seconds=snapshot["optimization"]["seconds"],
             lift_ms=snapshot["optimization"]["mean_ms"],
         )
-    selected = {**snapshot, "frames": frames, "metrics": metrics, "variant": variant}
+    selected = {
+        **snapshot,
+        "frames": frames,
+        "metrics": metrics,
+        "variant": variant,
+        "layout": "coco17",
+        "joint_names": COCO_NAMES,
+    }
     if kind == "json":
         path.write_text(json.dumps({"session": meta, **selected}, indent=2))
     elif kind == "npz":
@@ -66,6 +74,8 @@ def export_result(job, meta, directory, kind, *, variant="original"):
                     "variant": variant,
                     "optimization": snapshot.get("optimization", {}),
                     "units": "normalized; not world coordinates",
+                    "layout": "coco17",
+                    "joint_names": COCO_NAMES,
                 }
             ),
         )
@@ -154,11 +164,17 @@ def render_video(path, frames, meta, directory, view_index, fps, kind, offset=0)
             points = frame["keypoints"][view_index]
             if points is not None:
                 points = np.array(points)
+                masks = frame.get("keypoint_mask")
+                mask = np.isfinite(points).all(-1)
+                if masks is not None and masks[view_index] is not None:
+                    mask &= np.asarray(masks[view_index], bool)
                 for a, b in COCO_EDGES:
+                    if not (mask[a] and mask[b]):
+                        continue
                     left.plot(
                         points[[a, b], 0], points[[a, b], 1], color="#a4e4c1", lw=1.5
                     )
-                left.scatter(points[:, 0], points[:, 1], s=6, color="#e3fff0")
+                left.scatter(points[mask, 0], points[mask, 1], s=6, color="#e3fff0")
             left.set_axis_off()
             left.set_title(
                 f"{meta['source']} | {view['name']}", color="#e8ecf0", fontsize=10
@@ -169,7 +185,13 @@ def render_video(path, frames, meta, directory, view_index, fps, kind, offset=0)
             ]:
                 if frame.get(key) is not None:
                     points3d = np.array(frame[key])
-                    for a, b in COCO_EDGES:
+                    mask = np.isfinite(points3d).all(-1)
+                    if key == "reference" and "reference_mask" in frame:
+                        mask &= np.asarray(frame["reference_mask"], bool)
+                    points3d, mask = coco_display_pose(points3d, mask)
+                    for a, b in COCO_3D_SKELETON:
+                        if not (mask[a] and mask[b]):
+                            continue
                         right.plot(
                             points3d[[a, b], 0],
                             points3d[[a, b], 2],

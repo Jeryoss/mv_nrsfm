@@ -5,53 +5,13 @@ from zipfile import BadZipFile, ZipFile
 
 import numpy as np
 
-COCO_EDGES = [
-    (5, 6),
-    (5, 7),
-    (7, 9),
-    (6, 8),
-    (8, 10),
-    (5, 11),
-    (6, 12),
-    (11, 12),
-    (11, 13),
-    (13, 15),
-    (12, 14),
-    (14, 16),
-    (0, 5),
-    (0, 6),
-]
-H36M_EDGES = [
-    (0, 1),
-    (1, 2),
-    (2, 3),
-    (0, 4),
-    (4, 5),
-    (5, 6),
-    (0, 7),
-    (7, 8),
-    (8, 9),
-    (9, 10),
-    (8, 11),
-    (11, 12),
-    (12, 13),
-    (8, 14),
-    (14, 15),
-    (15, 16),
-]
+from .skeleton import COCO_SKELETON, H36M_SKELETON
+from .skeleton import H36M_TO_COCO as H36M_TO_COCO
+from .skeleton import to_coco as to_coco
+
+COCO_EDGES = list(COCO_SKELETON)
+H36M_EDGES = list(H36M_SKELETON)
 H36M_32_TO_17 = [0, 1, 2, 3, 6, 7, 8, 12, 13, 14, 15, 17, 18, 19, 25, 26, 27]
-# Human3.6M has no COCO eye/ear landmarks. These five head entries are only a
-# diagnostic input approximation; quantitative comparisons use body joints.
-H36M_TO_COCO = [9, 10, 10, 10, 10, 11, 14, 12, 15, 13, 16, 4, 1, 5, 2, 6, 3]
-
-
-def to_coco(points, layout):
-    value = np.asarray(points)
-    if layout == "coco17":
-        return value
-    if layout == "h36m17":
-        return value[..., H36M_TO_COCO, :]
-    raise ValueError(f"unsupported skeleton layout: {layout}")
 
 
 def load_archive(path):

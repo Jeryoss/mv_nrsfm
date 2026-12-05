@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "./vendor/OrbitControls.js";
-import { POSE_EDGES, fitDistance } from "./view-utils.mjs";
+import { fitDistance, jointMask } from "./view-utils.mjs";
+import { DISPLAY_NECK, POSE_3D_EDGES, cocoDisplayPose } from "./pose-skeleton.mjs";
 
 const directions = {
   perspective: [1.1, 0.3, 2.7],
@@ -94,7 +95,7 @@ export class PoseViewer {
       12,
     );
     const boneGeometry = new THREE.CylinderGeometry(1, 1, 1, 12);
-    const joints = Array.from({ length: 17 }, () => {
+    const joints = Array.from({ length: DISPLAY_NECK + 1 }, () => {
       const mesh = new THREE.Mesh(
         jointGeometry,
         new THREE.MeshStandardMaterial({
@@ -108,7 +109,7 @@ export class PoseViewer {
       group.add(mesh);
       return mesh;
     });
-    const bones = POSE_EDGES.map(([, b]) => {
+    const bones = POSE_3D_EDGES.map(([, b]) => {
       let color = 0xd8e5dd;
       if ([5, 7, 9, 11, 13, 15].includes(b)) color = 0x79cbd2;
       if ([6, 8, 10, 12, 14, 16].includes(b)) color = 0xb3e5a4;
@@ -129,19 +130,24 @@ export class PoseViewer {
     return { group, joints, bones, reference };
   }
 
-  updateSkeleton(skeleton, points) {
+  updateSkeleton(skeleton, points, mask) {
     skeleton.group.visible = Boolean(points);
     if (!points) return;
-    points.forEach((point, index) =>
-      skeleton.joints[index].position.set(...point),
-    );
+    const display = cocoDisplayPose(points, mask);
+    const visible = display.mask;
+    display.points.forEach((point, index) => {
+      skeleton.joints[index].visible = visible[index];
+      if (visible[index]) skeleton.joints[index].position.set(...point);
+    });
     const up = new THREE.Vector3(0, 1, 0);
-    POSE_EDGES.forEach(([a, b], index) => {
-      const first = new THREE.Vector3(...points[a]),
-        last = new THREE.Vector3(...points[b]);
+    POSE_3D_EDGES.forEach(([a, b], index) => {
+      const mesh = skeleton.bones[index];
+      mesh.visible = visible[a] && visible[b];
+      if (!mesh.visible) return;
+      const first = new THREE.Vector3(...display.points[a]),
+        last = new THREE.Vector3(...display.points[b]);
       const direction = last.clone().sub(first);
       const length = direction.length();
-      const mesh = skeleton.bones[index];
       mesh.visible = length > 1e-6;
       if (mesh.visible) {
         mesh.position.copy(first.add(last).multiplyScalar(0.5));
@@ -165,9 +171,15 @@ export class PoseViewer {
       if (!frame.valid) continue;
       const display = this.coordinates(frame);
       if (!display) continue;
-      for (const point of [...display.pose, ...(display.reference || [])]) {
-        if (point.every(Number.isFinite))
-          this.bounds.expandByPoint(new THREE.Vector3(...point));
+      for (const [points, mask] of [
+        [display.pose],
+        [display.reference || [], display.reference_mask],
+      ]) {
+        const visible = jointMask(points, mask);
+        points.forEach((point, index) => {
+          if (visible[index])
+            this.bounds.expandByPoint(new THREE.Vector3(...point));
+        });
       }
       changed = true;
     }
@@ -227,6 +239,7 @@ export class PoseViewer {
     this.updateSkeleton(
       this.reference,
       showReference ? display.reference : null,
+      display.reference_mask,
     );
     this.renderer.domElement.dataset.referenceVisible = String(
       Boolean(showReference && display.reference),
@@ -248,6 +261,12 @@ export class PoseViewer {
     this.renderer.domElement.dataset.validPose = "true";
     this.renderer.domElement.dataset.resultVariant = this.variant;
     this.renderer.domElement.dataset.joints = "17";
+    this.renderer.domElement.dataset.referenceJoints = String(
+      this.reference.group.visible
+        ? this.reference.joints.slice(0, 17).filter((joint) => joint.visible).length
+        : 0,
+    );
+    this.renderer.domElement.dataset.skeleton = "coco17-neck-display";
     this.container.querySelector("#poseEmpty").hidden = true;
     if (!this.fitted) {
       for (const point of display.pose)
@@ -345,6 +364,7 @@ export class PoseViewer {
     this.lastTrailIndex = null;
     this.renderer.domElement.dataset.validPose = "false";
     this.renderer.domElement.dataset.referenceVisible = "false";
+    this.renderer.domElement.dataset.referenceJoints = "0";
     this.container.querySelector("#poseEmpty").hidden = false;
     if (reset) {
       this.bounds.makeEmpty();

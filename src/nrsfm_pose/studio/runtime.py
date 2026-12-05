@@ -26,7 +26,9 @@ def create_detector(device):
                 "GPU 2D detection requires the CUDA environment with onnxruntime-gpu"
             )
         ort.preload_dlls(cuda=True, cudnn=True, msvc=False)
-    detector = Body(mode="balanced", backend="onnxruntime", device=device)
+    detector = Body(
+        mode="balanced", backend="onnxruntime", device=device, to_openpose=False
+    )
     if device == "cuda":
         for model in (detector.det_model, detector.pose_model):
             if "CUDAExecutionProvider" not in model.session.get_providers():

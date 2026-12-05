@@ -92,7 +92,8 @@ Docker below uses the separate CPU reference environment.
 - Compare **Original** and **2D fitted**, inspect the 3D view, scrub or loop
   playback, and export JSON, NPZ, GIF, or MP4.
 
-Fitting minimizes confidence-weighted 2D reprojection loss; no reference 3D or
+Fitting minimizes confidence-weighted 2D reprojection loss, with Frobenius norms
+computed per pose and view before summation; no reference 3D or
 camera calibration is used. The default is 100 Adam epochs at learning rate
 0.0005. Model selection uses 2D loss, including the initial weights. A lower
 2D loss does not necessarily mean a lower 3D error.
@@ -126,6 +127,48 @@ shape = multi.shape3d                     # relative 3D, not world position
 Joint order and normalization belong to the checkpoint metadata. The included
 models use COCO17 observations and summed view codes. Single-camera input uses
 one code from the same network, not a separately trained single-view model.
+The three released checkpoint files use a legacy facial order (nose, left ear,
+left eye, right ear, right eye). The loader recognizes their exact checksums and
+reindexes the tied input/output weights to COCO17 once, without changing the
+files. Inputs, returned poses, and newly saved checkpoints remain COCO17;
+unrelated checkpoints are not reordered. The manifest's `checkpoint_joint_order`
+lists the COCO index for each native checkpoint slot.
+
+Landmark conversions and drawing connections are defined in
+`nrsfm_pose.skeleton`. COCO17 starts with nose, left/right eye, and left/right ear;
+the 68 dense facial landmarks in COCO-WholeBody are not substituted for those five
+points. Panoptic COCO19 is reordered explicitly. Human3.6M lacks these measured
+facial landmarks: its legacy head proxies can supply diagnostic model inputs,
+but are masked from observed overlays and fitting losses. Reference comparisons
+use body joints only and remain available when facial annotations are missing.
+For fitting, the mapped H36M neck can anchor normalization without being treated
+as an observed COCO nose. The Python fitting API accepts a separate boolean
+`anchor_valid` mask for this purpose; without it, positive joint-0 confidence is
+required as before. Studio saves this mask with the fitting observations.
+2D overlays retain the COCO annotation graph. The 3D viewers and video exports use
+a separate head display: a shoulder-midpoint neck connects to the nose, with
+nose-eye-ear branches on each side, without ear-to-shoulder lines or an eye
+crossbar. The added neck is only for drawing; saved poses and metrics stay COCO17.
+New training/fitting checkpoints retain layout metadata; mismatched layouts are
+rejected. Legacy weights without metadata still require the caller's correct
+layout declaration. Studio uses COCO17 checkpoints; native H36M inference uses
+the Python API with `layout="h36m17"`.
+
+For multiple independent bodies, the tensor API keeps results on the selected
+device and sums view codes separately for each body:
+
+```python
+batch = lifter.lift_multiview_batch(people2d)  # (B, V, 17, 2), V >= 2
+shapes = batch.shape3d                      # (B, 17, 3), torch.Tensor
+cameras = batch.cameras                     # (B, V, 3, 2)
+```
+
+Rows must already refer to the same body across views. Cross-person matching and
+tracking belong to the separate multi-body package, not this model library.
+`encode_views(detections2d)` encodes `(N,17,2)` observations once; matching callers
+can gather the returned `structure_codes` into `(B,V,atoms,1,1)` and call
+`lifter.net.decode_multiview(...)` without re-encoding each hypothesis. These are
+inference tensors; the existing model/training APIs remain unchanged.
 
 ## Docker Compose
 

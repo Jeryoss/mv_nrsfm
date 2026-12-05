@@ -1,4 +1,11 @@
 export const POSE_EDGES = [
+  [0, 1],
+  [0, 2],
+  [1, 3],
+  [2, 4],
+  [1, 2],
+  [3, 5],
+  [4, 6],
   [5, 6],
   [5, 7],
   [7, 9],
@@ -11,9 +18,9 @@ export const POSE_EDGES = [
   [13, 15],
   [12, 14],
   [14, 16],
-  [0, 5],
-  [0, 6],
 ];
+
+export { jointMask } from "./pose-skeleton.mjs";
 
 export const clamp = (value, minimum, maximum) =>
   Math.max(minimum, Math.min(value, maximum));

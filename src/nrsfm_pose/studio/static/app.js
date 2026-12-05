@@ -1,4 +1,4 @@
-import { PoseViewer } from "./pose-viewer.js";
+import { PoseViewer } from "./pose-viewer.js?v=head-neck-1";
 import { clock, createPlaybackController } from "./playback-controller.mjs";
 import { createProcessingController } from "./processing-controller.mjs";
 import { createSessionMedia } from "./session-controller.mjs";
@@ -10,6 +10,7 @@ import {
 } from "./studio-state.mjs";
 import {
   POSE_EDGES,
+  jointMask,
   clamp,
   sourceTransform,
   subjectTransform,
@@ -377,7 +378,11 @@ function setSubjectZoom(enabled) {
     state.session?.views.map((view, index) =>
       enabled
         ? subjectTransform(
-            state.frames.flatMap((frame) => frame.keypoints[index] || []),
+            state.frames.flatMap((frame) => {
+              const points = frame.keypoints[index] || [];
+              const visible = jointMask(points, frame.keypoint_mask?.[index]);
+              return points.filter((_, joint) => visible[joint]);
+            }),
             view.width,
             view.height,
           )
@@ -623,18 +628,21 @@ function drawCurrent() {
     const observed = media ? cache.frame : frame;
     const points = observed?.keypoints[camera];
     if (state.overlay && points) {
+      const visible = jointMask(points, observed?.keypoint_mask?.[camera]);
       ctx.strokeStyle = colors[camera % colors.length];
       ctx.lineWidth =
         Math.max(2, canvas.width / 250) / Math.sqrt(transform.scale);
       ctx.lineCap = "round";
       for (const [a, b] of edges) {
+        if (!visible[a] || !visible[b]) continue;
         ctx.beginPath();
         ctx.moveTo(...points[a]);
         ctx.lineTo(...points[b]);
         ctx.stroke();
       }
       ctx.fillStyle = "#effff4";
-      for (const point of points) {
+      for (const [index, point] of points.entries()) {
+        if (!visible[index]) continue;
         ctx.beginPath();
         ctx.arc(
           ...point,
@@ -644,7 +652,7 @@ function drawCurrent() {
         );
         ctx.fill();
       }
-      canvas.dataset.overlayJoints = String(points.length);
+      canvas.dataset.overlayJoints = String(visible.filter(Boolean).length);
     }
     ctx.restore();
   });

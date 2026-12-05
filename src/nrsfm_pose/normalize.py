@@ -9,8 +9,29 @@ but in a clean, batched, ``(..., J, 2)`` form.
 from __future__ import annotations
 
 import numpy as np
+import torch
 
 from .skeleton import ROOT_JOINT
+
+
+def normalize_2d_tensor(points2d: torch.Tensor, eps: float = 1e-8):
+    """Device-resident equivalent of :func:`normalize_2d`.
+
+    Float64 arithmetic preserves the NumPy normalizer's intermediate precision.
+    Results use the input floating dtype; inference callers normally use float32.
+    """
+    if points2d.ndim < 2 or points2d.shape[-1] != 2 or points2d.shape[-2] < 2:
+        raise ValueError("expected (..., J, 2), with J >= 2")
+    if not points2d.is_floating_point():
+        raise ValueError("keypoint tensor must have a floating dtype")
+    value = points2d.to(torch.float64)
+    centered = value - value[..., ROOT_JOINT : ROOT_JOINT + 1, :]
+    non_root = torch.cat(
+        (centered[..., :ROOT_JOINT, :], centered[..., ROOT_JOINT + 1 :, :]), dim=-2
+    )
+    scale = non_root.square().sum(-1).sqrt().mean(-1, keepdim=True)[..., None]
+    scale = scale.clamp_min(eps)
+    return (centered / scale).to(points2d.dtype), scale.to(points2d.dtype)
 
 
 def normalize_2d(

@@ -40,6 +40,10 @@ def train(
             else NRSfMConfig()
         )
     )
+    if getattr(model, "joint_layout", None) not in {None, archive["layout"]}:
+        raise ValueError(
+            "training archive and checkpoint landmark layouts do not match"
+        )
     model.to(device).train()
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
     history = []
@@ -62,7 +66,10 @@ def train(
         history.append(float(np.mean(losses)))
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    torch.save({"model_state_dict": model.cpu().state_dict()}, output)
+    torch.save(
+        {"model_state_dict": model.cpu().state_dict(), "layout": archive["layout"]},
+        output,
+    )
     report = {
         "objective": "2D confidence-weighted reprojection only",
         "layout": archive["layout"],

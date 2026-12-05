@@ -91,6 +91,44 @@ def test_multiview_inference(app, archive_bytes):
         assert result["status"] == "complete", result
 
 
+def test_h36m_proxy_faces_are_masked_in_all_views_and_exports(app, archive_bytes):
+    import json
+
+    with np.load(io.BytesIO(archive_bytes), allow_pickle=False) as original:
+        data = dict(original)
+    data.update(layout="h36m17", reference_layout="h36m17")
+    stream = io.BytesIO()
+    np.savez(stream, **data)
+    with TestClient(app) as client:
+        result = infer(client, upload(client, stream.getvalue()))
+        assert result["status"] == "complete", result
+        for frame in result["frames"]:
+            assert frame["keypoint_mask"] == [[False] * 5 + [True] * 12] * 3
+            assert frame["reference_mask"] == [False] * 5 + [True] * 12
+        exported = client.get(f"/api/jobs/{result['id']}/export/json").json()
+        assert exported["layout"] == "coco17"
+        assert exported["joint_names"][:3] == ["nose", "left_eye", "right_eye"]
+        with np.load(
+            io.BytesIO(client.get(f"/api/jobs/{result['id']}/export/npz").content)
+        ) as archive:
+            assert json.loads(str(archive["metadata"]))["layout"] == "coco17"
+
+
+def test_missing_face_does_not_disable_reference_metrics(app, archive_bytes):
+    with np.load(io.BytesIO(archive_bytes), allow_pickle=False) as original:
+        data = dict(original)
+    data["reference3d"][:, :5] = np.nan
+    stream = io.BytesIO()
+    np.savez(stream, **data)
+    with TestClient(app) as client:
+        result = infer(client, upload(client, stream.getvalue()))
+        assert result["status"] == "complete", result
+        assert all(
+            "error_mm" in frame and "reference_space" in frame
+            for frame in result["frames"]
+        )
+
+
 def test_reference_change_does_not_change_prediction(app, archive_bytes):
     with TestClient(app) as client:
         first = infer(client, upload(client, archive_bytes))

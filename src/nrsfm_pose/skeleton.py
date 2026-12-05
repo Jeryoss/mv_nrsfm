@@ -1,10 +1,9 @@
 """Skeleton definition and joint-order conversions.
 
-The released checkpoints were trained on the Human3.6M (H36M) 17-joint layout.
-The *order* of the 17 joints matters: the network normalisation centres the
-pose on joint 0 (the Hip / pelvis), and the learned shape dictionary is tied to
-this specific ordering. Any 2D keypoints fed to the model must be re-ordered
-into this layout first.
+Joint order is part of the checkpoint contract. The bundled model manifest
+declares COCO17, whose joint 0 is the nose; H36M17 uses the pelvis at index 0.
+Normalisation anchors joint 0, so these layouts must not be interchanged merely
+because both contain 17 joints.
 """
 
 from __future__ import annotations
@@ -13,7 +12,7 @@ from typing import Sequence
 
 import numpy as np
 
-# Canonical H36M 17-joint order expected by the network (index -> name).
+# Canonical H36M 17-joint order (index -> name).
 H36M_NAMES: tuple[str, ...] = (
     "Hip",  # 0  (root / pelvis — normalisation centres here)
     "RHip",  # 1
@@ -81,7 +80,7 @@ _C = {name: i for i, name in enumerate(COCO_NAMES)}
 
 
 def coco17_to_h36m(coco: np.ndarray) -> np.ndarray:
-    """Convert COCO-17 keypoints to the H36M-17 layout the network expects.
+    """Convert COCO-17 keypoints to an approximate H36M-17 layout.
 
     COCO has no pelvis / spine / thorax / head-centre joints, so those four are
     synthesised from midpoints (the standard convention used by lifting works
@@ -101,8 +100,8 @@ def coco17_to_h36m(coco: np.ndarray) -> np.ndarray:
         Array of shape ``(..., 17, C)`` in H36M order.
     """
     coco = np.asarray(coco, dtype=np.float64)
-    if coco.shape[-2] != 17:
-        raise ValueError(f"expected 17 COCO keypoints, got {coco.shape[-2]}")
+    if coco.ndim < 2 or coco.shape[-2] != 17 or coco.shape[-1] < 2:
+        raise ValueError(f"expected (..., 17, C>=2) COCO keypoints, got {coco.shape}")
 
     def g(name: str) -> np.ndarray:
         return coco[..., _C[name], :]
@@ -140,6 +139,9 @@ COCO_SKELETON: tuple[tuple[int, int], ...] = (
     (0, 2),
     (1, 3),
     (2, 4),  # nose -> eyes -> ears
+    (1, 2),
+    (3, 5),
+    (4, 6),  # connect the face to the torso
     (5, 6),
     (5, 7),
     (7, 9),
@@ -155,6 +157,79 @@ COCO_SKELETON: tuple[tuple[int, int], ...] = (
 )
 COCO_ROOT = 0  # nose (normalisation centres here for a COCO-trained model)
 
+# The COCO overlay graph is not an anatomical bone graph: it joins ears to
+# shoulders and links the eyes. 3D display instead adds a shoulder-midpoint
+# neck, leaving the model's original 17 landmarks and all metrics unchanged.
+COCO_DISPLAY_NAMES = COCO_NAMES + ("neck_display",)
+COCO_DISPLAY_NECK = 17
+COCO_3D_SKELETON: tuple[tuple[int, int], ...] = (
+    (0, 1),
+    (0, 2),
+    (1, 3),
+    (2, 4),
+    (17, 0),
+    (5, 17),
+    (17, 6),
+    *((a, b) for a, b in COCO_SKELETON if a >= 5 and b >= 5 and (a, b) != (5, 6)),
+)
+
+
+def coco_display_pose(points: np.ndarray, mask=None) -> tuple[np.ndarray, np.ndarray]:
+    """Append a display-only shoulder midpoint; never use it as model input."""
+    points = np.asarray(points)
+    if points.ndim < 2 or points.shape[-2:] != (17, 3):
+        raise ValueError(f"expected (..., 17, 3) COCO pose, got {points.shape}")
+    valid = np.isfinite(points).all(-1)
+    if mask is not None:
+        valid &= np.broadcast_to(np.asarray(mask, bool), valid.shape)
+    neck_valid = valid[..., 5] & valid[..., 6]
+    neck = np.where(
+        neck_valid[..., None], (points[..., 5, :] + points[..., 6, :]) / 2, 0
+    )
+    return (
+        np.concatenate([points, neck[..., None, :]], axis=-2),
+        np.concatenate([valid, neck_valid[..., None]], axis=-1),
+    )
+
+
+# Panoptic COCO19 starts with neck/nose/pelvis, not the COCO17 face order.
+PANOPTIC_TO_COCO = [1, 15, 17, 16, 18, 3, 9, 4, 10, 5, 11, 6, 12, 7, 13, 8, 14]
+# H36M lacks measured COCO facial landmarks. These are legacy input proxies,
+# not observations; callers must retain coco_observed_joints for display/losses.
+H36M_TO_COCO = [9, 10, 10, 10, 10, 11, 14, 12, 15, 13, 16, 4, 1, 5, 2, 6, 3]
+_COCO_ORDERS = {
+    "coco17": (17, list(range(17))),
+    "coco_wholebody133": (133, list(range(17))),
+    "panoptic19": (19, PANOPTIC_TO_COCO),
+    "h36m17": (17, H36M_TO_COCO),
+}
+
+
+def to_coco(points: np.ndarray, layout: str) -> np.ndarray:
+    """Select COCO17 coordinates or scores from an explicitly declared layout.
+
+    Accepts (..., J, C), including C=1 confidence channels. H36M facial entries
+    are finite input proxies only, not recovered eye/ear measurements.
+    """
+    if layout not in _COCO_ORDERS:
+        raise ValueError(f"unsupported skeleton layout: {layout}")
+    count, order = _COCO_ORDERS[layout]
+    value = np.asarray(points)
+    if value.ndim < 2 or value.shape[-2] != count or value.shape[-1] < 1:
+        raise ValueError(f"expected (..., {count}, C>=1) {layout}, got {value.shape}")
+    return value[..., order, :]
+
+
+def coco_observed_joints(layout: str) -> np.ndarray:
+    """Which COCO slots have corresponding source annotations (before confidence)."""
+    if layout not in _COCO_ORDERS:
+        raise ValueError(f"unsupported skeleton layout: {layout}")
+    mask = np.ones(17, dtype=bool)
+    if layout == "h36m17":
+        mask[:5] = False
+    return mask
+
+
 # H36M-17 index aliases (for conversions).
 _H = {n: i for i, n in enumerate(H36M_NAMES)}
 
@@ -165,7 +240,8 @@ def coco_from_h36m(points3d: np.ndarray) -> np.ndarray:
     The body joints map directly; the 5 face joints (nose/eyes/ears), which H36M
     lacks, are synthesised from a head frame built off the body (up = Head-Neck,
     right = R-L shoulder, forward = up x right; scale = shoulder width). Approximate
-    but anatomically plausible — matches the capture/eval convention used here.
+    for visualization only. These are not measured facial landmarks and this is
+    not an inverse of coco17_to_h36m. Use to_coco for the archive input convention.
 
     Args:
         points3d: ``(..., 17, 3)`` in H36M order.
@@ -212,7 +288,11 @@ def coco_from_h36m(points3d: np.ndarray) -> np.ndarray:
 
 def skeleton_for(layout: str) -> tuple[tuple[int, int], ...]:
     """Bone connectivity for a layout name ('h36m'/'native' -> H36M, 'coco' -> COCO)."""
-    return COCO_SKELETON if layout.startswith("coco") else H36M_SKELETON
+    if layout in {"coco", "coco17", "coco_wholebody133"}:
+        return COCO_SKELETON
+    if layout in {"h36m", "h36m17", "native"}:
+        return H36M_SKELETON
+    raise ValueError(f"unsupported skeleton layout: {layout}")
 
 
 def select_joints(points: np.ndarray, order: Sequence[int]) -> np.ndarray:

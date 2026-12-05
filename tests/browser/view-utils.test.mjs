@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { POSE_3D_EDGES, cocoDisplayPose } from "../../src/nrsfm_pose/studio/static/pose-skeleton.mjs";
 import {
   sourceTransform,
   constrainTransform,
@@ -9,7 +10,31 @@ import {
   frameAt,
   adjacentFrameTime,
   fitDistance,
+  jointMask,
 } from "../../src/nrsfm_pose/studio/static/view-utils.mjs";
+
+test("missing and synthetic joints never become visible zero-coordinate points", () => {
+  const points = [[0, 0], [1, 2], [NaN, 0]];
+  assert.deepEqual(jointMask(points), [true, true, false]);
+  assert.deepEqual(jointMask(points, [false, true, true]), [false, true, false]);
+});
+
+test("3D head has a display-only neck stem and no 2D face crossbars", () => {
+  const points = Array.from({length:17}, (_, j) => [j, j+1, j+2]);
+  const before = JSON.stringify(points);
+  const result = cocoDisplayPose(points);
+  assert.equal(JSON.stringify(points), before);
+  assert.deepEqual(result.points.slice(0,17), points);
+  assert.deepEqual(result.points[17], [5.5,6.5,7.5]);
+  for (const edge of [[1,2],[3,5],[4,6]])
+    assert.ok(!POSE_3D_EDGES.some(([a,b]) => a===edge[0] && b===edge[1]));
+  assert.ok(POSE_3D_EDGES.some(([a,b]) => a===17 && b===0));
+  const mask = Array(17).fill(true);
+  mask[5] = false;
+  assert.equal(cocoDisplayPose(points, mask).mask[17], false);
+  points[6][0] = NaN;
+  assert.equal(cocoDisplayPose(points).mask[17], false);
+});
 
 test("subject framing preserves every joint with a margin", () => {
   const points = [

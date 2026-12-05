@@ -13,6 +13,7 @@ import numpy as np
 
 from .checkpoints import data_home, sha256
 from .datasets import load_archive
+from .skeleton import PANOPTIC_TO_COCO
 
 SAMPLE_ID = "panoptic-pose1-6v"
 SEQUENCE = "171204_pose1_sample"
@@ -30,7 +31,6 @@ SOURCES = {
     "hd_00_17.mp4": "43c041b54b934c2bc0ea2beb64f707b43524762cb4b2a92b171fc5cc36bd2abc",
     "hdPose3d_stage1_coco19.tar": "1c38ba02a17b048490992649a76a7a26986b65753f2066dda447882c32d2facf",
 }
-PANOPTIC_TO_COCO = [1, 15, 17, 16, 18, 3, 9, 4, 10, 5, 11, 6, 12, 7, 13, 8, 14]
 RECIPE_VERSION = 1
 
 

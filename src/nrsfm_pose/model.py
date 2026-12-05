@@ -34,6 +34,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 import torch.nn.init as init
 
+from .checkpoints import bundled_joint_order
 from .config import NRSfMConfig
 
 
@@ -224,6 +225,28 @@ class NRSfMNet(nn.Module):
         return shape, cameras
 
     # ---------------------------------------------------------------- loading
+    def decode_multiview(self, structure_codes: torch.Tensor) -> torch.Tensor:
+        """Fuse cached codes ``(B,V,atoms,1,1)`` independently for each body.
+
+        Summation over views is unchanged from the released network. This entry
+        point lets callers reuse detection encodings across matching hypotheses.
+        """
+        if structure_codes.ndim != 5 or structure_codes.shape[1] < 1:
+            raise ValueError("expected structure codes (B,V,atoms,1,1)")
+        return self.forward_decoder(structure_codes.sum(dim=1))
+
+    def forward_multiview_batch(self, x: torch.Tensor):
+        """Reconstruct B independent bodies from ``(B,V,J,2)`` observations."""
+        if x.ndim != 4 or x.shape[0] < 1 or x.shape[1] < 1:
+            raise ValueError("expected nonempty (B,V,J,2)")
+        b, v, j, _ = x.shape
+        raw_camera, codes = self.forward_rf(
+            self.forward_encoder(x.reshape(b * v, j, 2))
+        )
+        cameras = self.forward_camera(raw_camera).reshape(b, v, 3, 2)
+        shapes = self.decode_multiview(codes.reshape(b, v, *codes.shape[1:]))
+        return shapes, cameras
+
     @classmethod
     def from_checkpoint(
         cls, path: str, cfg: NRSfMConfig | None = None, map_location: str = "cpu"
@@ -235,9 +258,19 @@ class NRSfMNet(nn.Module):
         checkpoint loads regardless of its dims or filename — the released
         ``*_random.pt`` and a properly-trained ``*_fixed.pt`` (or H36M weights)
         all just work. Handles the ``module.`` (DataParallel) prefix and loads
-        with ``weights_only=False`` (checkpoints bundle optimizer/scheduler state).
+        with ``weights_only=True``. When present, landmark-layout metadata is
+        retained for validation by the lifter and training/registration entry points.
+        Exact released weights are reindexed from their legacy facial order to
+        COCO17; the on-disk tensors and network computation remain unchanged.
         """
         ckpt = torch.load(path, map_location=map_location, weights_only=True)
+        layout = (
+            ckpt.get("layout")
+            if isinstance(ckpt, dict) and "model_state_dict" in ckpt
+            else None
+        )
+        if layout is not None and layout not in {"coco17", "h36m17"}:
+            raise ValueError(f"unsupported checkpoint landmark layout: {layout}")
         state = (
             ckpt["model_state_dict"]
             if isinstance(ckpt, dict) and "model_state_dict" in ckpt
@@ -246,7 +279,23 @@ class NRSfMNet(nn.Module):
         state = {k.replace("module.", "", 1): v for k, v in state.items()}
 
         cfg = cfg or NRSfMConfig.from_state_dict(state)
+        source_order = bundled_joint_order(path)
+        if source_order is not None:
+            if cfg.num_points != 17 or sorted(source_order) != list(range(17)):
+                raise ValueError("invalid bundled checkpoint joint order")
+            order = torch.as_tensor(np.argsort(source_order))
+            # Reindex both sides of the tied dictionary and its XYZ output bias.
+            final = f"decoder_layers.{cfg.num_dictionaries - 1}"
+            for key in (
+                "encoder_layers.0.weight", f"{final}.weight", f"{final}.bias"
+            ):
+                state[key] = state[key][order]
+            state["decoder_bias"] = (
+                state["decoder_bias"].reshape(17, 3)[order].reshape(-1)
+            )
+            layout = "coco17"
         net = cls(cfg)
+        net.joint_layout = layout
         missing, unexpected = net.load_state_dict(state, strict=True)
         if missing or unexpected:  # strict=True already raises, but be explicit
             raise RuntimeError(

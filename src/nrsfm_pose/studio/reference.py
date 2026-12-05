@@ -10,7 +10,7 @@ def reference_scene(points, up_axis=None):
     This is a visualization convention, not room calibration or floor sensing.
     """
     points = np.asarray(points, dtype=float)
-    usable = points[np.isfinite(points).all(axis=(1, 2))]
+    usable = points[np.isfinite(points[:, 5:17]).all(axis=(1, 2))]
     if not len(usable):
         return None
     inferred = up_axis is None
@@ -28,7 +28,7 @@ def reference_scene(points, up_axis=None):
     right = np.array([1, 0, 0]) if not up[0] else np.array([0, 0, 1])
     basis = np.stack([right, up, np.cross(right, up)], axis=1)
     upright = points @ basis
-    valid = upright[np.isfinite(upright).all(axis=(1, 2))]
+    valid = upright[np.isfinite(upright[:, 5:17]).all(axis=(1, 2))]
     origin = (valid[0, 11] + valid[0, 12]) / 2
     origin[1] = valid[:, [15, 16], 1].min()
     return {

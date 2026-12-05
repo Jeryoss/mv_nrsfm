@@ -1,7 +1,7 @@
 """Sequence-specific 2D reprojection fitting with an isolated model copy."""
 
-from copy import deepcopy
 import time
+from copy import deepcopy
 
 import numpy as np
 import torch
@@ -18,7 +18,11 @@ def _reprojection(model, points, scores):
     projected = torch.stack([shape @ camera for camera in cameras], dim=1)
     residual = (projected - points) * scores[..., None]
     target = points * scores[..., None]
-    return residual.square().sum(dim=(0, 2, 3)), target.square().sum(dim=(0, 2, 3))
+    # Match the original trainer's per-pose Frobenius reduction, not a batch RMS.
+    return (
+        torch.linalg.vector_norm(residual, dim=(-2, -1)).sum(),
+        torch.linalg.vector_norm(target, dim=(-2, -1)).sum(),
+    )
 
 
 def fit_sequence(
@@ -26,6 +30,7 @@ def fit_sequence(
     points2d,
     confidence,
     *,
+    anchor_valid=None,
     epochs=100,
     learning_rate=5e-4,
     batch_size=32,
@@ -37,6 +42,9 @@ def fit_sequence(
 
     Inputs are pixel coordinates (T,V,17,2) and confidence (T,V,17). Missing
     observations must have zero confidence, even if filled for model input.
+    Optional boolean anchor_valid (T,V) declares usable normalization anchors
+    independently of loss weights, e.g. H36M neck proxies for the COCO nose.
+    Without it, positive joint-0 confidence remains required.
     """
     if not 1 <= epochs <= 500 or not 1e-6 <= learning_rate <= 0.01:
         raise ValueError("invalid offline fitting epochs or learning rate")
@@ -61,7 +69,13 @@ def fit_sequence(
             "fitting requires finite filled points and matching confidence"
         )
     scores = np.clip(scores, 0, 1)
-    usable = ((scores[..., 0] > 0) & ((scores[..., 5:] > 0).sum(-1) >= 6)).all(-1)
+    if anchor_valid is None:
+        anchors = scores[..., 0] > 0
+    else:
+        anchors = np.asarray(anchor_valid)
+        if anchors.shape != points.shape[:2] or anchors.dtype != np.bool_:
+            raise ValueError("anchor_valid must be a boolean array matching (T,V)")
+    usable = (anchors & ((scores[..., 5:] > 0).sum(-1) >= 6)).all(-1)
     usable &= (
         np.linalg.norm(points - points[..., :1, :], axis=-1).mean(-1) > 1e-6
     ).all(-1)
@@ -91,9 +105,9 @@ def fit_sequence(
             )
             numerator.append(first)
             denominator.append(second)
-        value = torch.stack(numerator).sum(0).sqrt().sum() / torch.stack(
-            denominator
-        ).sum(0).sqrt().sum().clamp_min(1e-8)
+        value = torch.stack(numerator).sum() / torch.stack(denominator).sum().clamp_min(
+            1e-8
+        )
         if not torch.isfinite(value):
             raise ValueError("offline fitting produced a non-finite 2D objective")
         return float(value)
@@ -117,9 +131,7 @@ def fit_sequence(
             check_cancelled()
             indices = order[start : start + batch_size].to(device)
             first, second = _reprojection(fitted, x[indices], weights[indices])
-            loss = first.clamp_min(1e-16).sqrt().sum() / second.clamp_min(
-                1e-16
-            ).sqrt().sum().clamp_min(1e-8)
+            loss = first / second.clamp_min(1e-8)
             if not torch.isfinite(loss):
                 raise ValueError("offline fitting produced a non-finite loss")
             optimizer.zero_grad(set_to_none=True)
@@ -147,6 +159,7 @@ def fit_sequence(
     report = {
         "status": "complete",
         "objective": "confidence-weighted relative 2D reprojection",
+        "reduction": "sum of per-pose, per-view Frobenius norms",
         "selection": "lowest full-sequence 2D objective, including initialization",
         "initial_loss": initial,
         "final_loss": best,
@@ -162,6 +175,9 @@ def fit_sequence(
         "views": points.shape[1],
         "seconds": time.perf_counter() - started,
         "reference3d_used": False,
+        "anchor_validity": "explicit normalization-anchor mask"
+        if anchor_valid is not None
+        else "positive joint-0 confidence",
         "history": history,
     }
     return fitted, report

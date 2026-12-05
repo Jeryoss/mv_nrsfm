@@ -50,3 +50,47 @@ def test_display_alignment_preserves_shape_and_uses_body_only_similarity():
     assert np.allclose(aligned[:5], reference[:5] - 0.2)
     assert np.array_equal(prediction, before)
     assert aligned_body_error(prediction, reference)[0] < 1e-6
+
+
+def test_missing_face_keeps_body_comparison_and_produces_finite_json():
+    import json
+    from types import SimpleNamespace
+
+    from nrsfm_pose.studio.inference import pose_fields
+
+    shape = np.random.default_rng(42).normal(size=(17, 3))
+    reference = shape * 0.6 + [2, 3, 4]
+    reference[:5] = np.nan
+    scene = reference_scene(reference[None], "+y")
+    assert scene is not None
+    result = SimpleNamespace(shape3d=shape, cameras=np.eye(3)[:, :2])
+    archive = {
+        "fps": 10,
+        "reference3d": reference[None],
+        "reference_layout": "coco17",
+        "reference_units": "m",
+    }
+    fields = pose_fields(result, 0, archive, scene)
+    assert fields["error_mm"] < 1e-5
+    assert fields["reference_mask"] == [False] * 5 + [True] * 12
+    assert fields["reference_space"]["reference_mask"] == fields["reference_mask"]
+    assert np.isfinite(fields["reference_space"]["pose"]).all()
+    json.dumps(fields, allow_nan=False)
+
+
+def test_h36m_reference_does_not_display_synthetic_eyes_and_ears():
+    from types import SimpleNamespace
+
+    from nrsfm_pose.studio.inference import pose_fields
+
+    shape = np.random.default_rng(3).normal(size=(17, 3))
+    result = SimpleNamespace(shape3d=shape, cameras=np.eye(3)[:, :2])
+    archive = {
+        "fps": 10,
+        "reference3d": shape[None],
+        "reference_layout": "h36m17",
+        "reference_units": "m",
+    }
+    fields = pose_fields(result, 0, archive, None)
+    assert fields["reference_mask"] == [False] * 5 + [True] * 12
+    assert np.array_equal(np.array(fields["reference"])[:5], np.zeros((5, 3)))

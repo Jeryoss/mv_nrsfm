@@ -76,7 +76,14 @@ def test_cpu_detection_does_not_request_gpu_libraries(monkeypatch):
         monkeypatch, ["CPUExecutionProvider"]
     )
     assert create_detector("cpu") is detector
-    assert calls == [{"mode": "balanced", "backend": "onnxruntime", "device": "cpu"}]
+    assert calls == [
+        {
+            "mode": "balanced",
+            "backend": "onnxruntime",
+            "device": "cpu",
+            "to_openpose": False,
+        }
+    ]
     assert preloads == disabled == []
 
 

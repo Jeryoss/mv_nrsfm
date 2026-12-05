@@ -102,3 +102,24 @@ def test_training_checkpoint_roundtrip_uses_only_2d(tmp_path, archive_bytes):
     assert report["reference3d_used"] is False
     assert np.isfinite(report["loss"]).all()
     assert NRSfMNet.from_checkpoint(output).cfg.num_atoms == 32
+    assert NRSfMNet.from_checkpoint(output).joint_layout == "coco17"
+
+
+def test_training_retains_h36m_layout_and_rejects_mismatched_finetuning(
+    tmp_path, archive_bytes
+):
+    import io
+    from nrsfm_pose import PoseLifter
+
+    coco_path = tmp_path / "coco.npz"
+    coco_path.write_bytes(archive_bytes)
+    with np.load(io.BytesIO(archive_bytes), allow_pickle=False) as archive:
+        data = dict(archive)
+    data["layout"] = "h36m17"
+    native_path = tmp_path / "h36m.npz"
+    np.savez(native_path, **data)
+    output = tmp_path / "native.pt"
+    train(native_path, output, epochs=1, tiny=True)
+    assert PoseLifter.from_checkpoint(output, layout="h36m17").layout == "h36m17"
+    with pytest.raises(ValueError, match="landmark layouts"):
+        train(coco_path, tmp_path / "incorrect.pt", checkpoint=output)
